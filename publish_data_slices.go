@@ -25,6 +25,14 @@ func rawTypeToUint16(slice_in []RawType) []uint16 {
 	return unsafe.Slice((*uint16)(unsafe.Pointer(&slice_in[0])), outlength)
 }
 
+// rawTypeToInt16 converts a []RawType to []int16 (the same bits, read as signed) using unsafe
+func rawTypeToInt16(slice_in []RawType) []int16 {
+	if len(slice_in) == 0 {
+		return []int16{}
+	}
+	return unsafe.Slice((*int16)(unsafe.Pointer(&slice_in[0])), len(slice_in))
+}
+
 func bytesToRawType(slice_in []byte) []RawType {
 	if len(slice_in) == 0 {
 		return []RawType{}

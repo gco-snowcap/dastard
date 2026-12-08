@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/usnistgov/dastard/internal/getbytes"
+	"github.com/apache/arrow-go/v18/arrow"
+
 	"github.com/usnistgov/dastard/internal/ljh"
 	"github.com/usnistgov/dastard/internal/off"
 	"gonum.org/v1/gonum/mat"
@@ -22,7 +23,9 @@ type DataPublisher struct {
 	LJH3             *ljh.Writer3
 	OFF              *off.Writer
 	WritingPaused    bool
-	numberWritten    int // integrates up the total number written; reset any time writing starts or stops
+	zmqRecords       []*DataRecord // records held for the next publishBlock on the records port
+	zmqSummaries     []*DataRecord // records held for the next publishBlock on the summaries port
+	numberWritten    int           // integrates up the total number written; reset any time writing starts or stops
 }
 
 // SetPause changes the paused state to the value of `pause`
@@ -211,12 +214,13 @@ func (dp *DataPublisher) PublishData(records []*DataRecord) error {
 		return nil
 	}
 
-	// Publish the records to the ZMQ ports for full records and/or record summaries.
+	// Hold the records for the ZMQ ports for full records and/or record summaries, until publishBlock sends
+	// every channel's records from this data block together.
 	if dp.HasPubRecords() {
-		dp.PubRecordsChan <- records
+		dp.zmqRecords = append(dp.zmqRecords, records...)
 	}
 	if dp.HasPubSummaries() {
-		dp.PubSummariesChan <- records
+		dp.zmqSummaries = append(dp.zmqSummaries, records...)
 	}
 
 	// If writing is paused or there are no active file outputs, then we are done publishing.
@@ -281,81 +285,6 @@ func (dp *DataPublisher) PublishData(records []*DataRecord) error {
 	return nil
 }
 
-// messageSummaries makes a message with the following format for publishing on portTrigs
-// Structure of the message header is defined in BINARY_FORMATS.md
-// uint16: channel number
-// uint16: header version number
-// uint32: bits: Presamples
-// uint32: length of record
-// float32: pretrigMean
-// float32: peakValue
-// float32: pulseRMS
-// float32: pulseAverage
-// float32: residualStdDev
-// uint64: UnixNano trigTime
-// uint64: trigFrame
-//
-//	end of first message packet
-//	modelCoefs, each coef is float32, length can vary
-func messageSummaries(rec *DataRecord) [][]byte {
-	const headerVersion = uint16(0)
-
-	header := new(bytes.Buffer)
-	header.Write(getbytes.FromUint16(uint16(rec.channelIndex)))
-	header.Write(getbytes.FromUint16(headerVersion))
-	header.Write(getbytes.FromUint32(uint32(rec.presamples)))
-	header.Write(getbytes.FromUint32(uint32(len(rec.data))))
-	header.Write(getbytes.FromFloat32(float32(rec.pretrigMean)))
-	header.Write(getbytes.FromFloat32(float32(rec.peakValue)))
-	header.Write(getbytes.FromFloat32(float32(rec.pulseRMS)))
-	header.Write(getbytes.FromFloat32(float32(rec.pulseAverage)))
-	header.Write(getbytes.FromFloat32(float32(rec.residualStdDev)))
-	nano := rec.trigTime.UnixNano()
-	header.Write(getbytes.FromInt64(nano))
-	header.Write(getbytes.FromInt64(int64(rec.trigFrame)))
-
-	return [][]byte{header.Bytes(), getbytes.FromSliceFloat64(rec.modelCoefs)}
-}
-
-// messageRecords makes a message with the following format for publishing on portTrigs
-// Structure of the message header is defined in BINARY_FORMATS.md
-// uint16: channel number
-// uint8: header version number
-// uint8: code for data type (0-1 = 8 bits; 2-3 = 16; 4-5 = 32; 6-7 = 64; odd=uint; even=int)
-// uint32: # of pre-trigger samples
-// uint32: # of samples, total
-// float32: sample period, in seconds (float)
-// float32: volts per arb conversion (float)
-// uint64: trigger time, in ns since epoch 1970
-// uint64: trigger frame #
-// end of first message packet
-// data, each sample is uint16, length given above
-func messageRecords(rec *DataRecord) [][]byte {
-
-	const headerVersion = uint8(0)
-	dataType := uint8(3)
-	// DataSegment.signed is set deep within a source,
-	// then dsp.signed is set equal to DataSegment.signed in process data,
-	// then DataRecord.signed is set equal to dsp.signed when record is generated.
-	if rec.signed {
-		dataType = uint8(2)
-	}
-	header := new(bytes.Buffer)
-	header.Write(getbytes.FromUint16(uint16(rec.channelIndex)))
-	header.Write(getbytes.FromUint8(headerVersion))
-	header.Write(getbytes.FromUint8(dataType))
-	header.Write(getbytes.FromUint32(uint32(rec.presamples)))
-	header.Write(getbytes.FromUint32(uint32(len(rec.data))))
-	header.Write(getbytes.FromFloat32(rec.sampPeriod))
-	header.Write(getbytes.FromFloat32(rec.voltsPerArb))
-	nano := rec.trigTime.UnixNano()
-	header.Write(getbytes.FromInt64(nano))
-	header.Write(getbytes.FromUint64(uint64(rec.trigFrame)))
-
-	data := rawTypeToBytes(rec.data)
-	return [][]byte{header.Bytes(), data}
-}
-
 // Two library-global variables to allow sharing of zmq publisher sockets:
 
 // PubRecordsChan is used to enable multiple different DataPublishers to publish on the same zmq pub socket
@@ -374,7 +303,7 @@ func configurePubRecordsSocket() error {
 		return fmt.Errorf("run configurePubRecordsSocket only one time")
 	}
 	var err error
-	PubRecordsChan, err = startSocket(Ports.Trigs, messageRecords)
+	PubRecordsChan, err = startSocket(Ports.Trigs, recordsBatches)
 	return err
 }
 
@@ -384,18 +313,33 @@ func configurePubSummariesSocket() error {
 		return fmt.Errorf("run configurePubSummariesSocket only one time")
 	}
 	var err error
-	PubSummariesChan, err = startSocket(Ports.Summaries, messageSummaries)
+	PubSummariesChan, err = startSocket(Ports.Summaries, summariesBatches)
 	return err
 }
 
-// startSocket sets up a ZMQ publisher socket and starts a goroutine to publish
-// messages based on any records that appear on a new channel. Returns the
-// channel for other routines to fill. Close that channel to destroy the socket.
-func startSocket(port int, converter func(*DataRecord) [][]byte) (chan []*DataRecord, error) {
+// publishBlock sends the records that `publishers` have held since the last call, all channels together, to the
+// ZMQ records and summaries ports.
+func publishBlock(publishers []*DataPublisher) {
+	var records, summaries []*DataRecord
+	for _, dp := range publishers {
+		records = append(records, dp.zmqRecords...)
+		summaries = append(summaries, dp.zmqSummaries...)
+		dp.zmqRecords, dp.zmqSummaries = nil, nil
+	}
+	if len(records) > 0 {
+		PubRecordsChan <- records
+	}
+	if len(summaries) > 0 {
+		PubSummariesChan <- summaries
+	}
+}
 
-	// Not totally sure how to choose this, but it should probably be
-	// at least as large as number of channels.
-	const publishChannelDepth = 500
+// startSocket sets up a ZMQ publisher socket and starts a goroutine that publishes each slice of records sent on
+// the returned channel, put into Arrow record batches by `toBatches`, one message per batch (see zmq_messages.go).
+// Close that channel to destroy the socket.
+func startSocket(port int, toBatches func([]*DataRecord) []arrow.RecordBatch) (chan []*DataRecord, error) {
+
+	const publishChannelDepth = 500 // data blocks
 	pubchan := make(chan []*DataRecord, publishChannelDepth)
 
 	//  Socket to talk to clients
@@ -404,22 +348,30 @@ func startSocket(port int, converter func(*DataRecord) [][]byte) (chan []*DataRe
 	if err != nil {
 		return nil, err
 	}
-	pubSocket.SetSndhwm(100)
+	// Each subscriber queues up to 1,000 messages (data blocks) before ZMQ drops messages for it: about 3 s and
+	// 70 MB of records from 64 channels at 1,000 pulses/s.
+	pubSocket.SetSndhwm(1000)
 	if err = pubSocket.Bind(hostname); err != nil {
 		return nil, err
 	}
 
 	go func() {
+		var buf bytes.Buffer // ZMQ copies each message as it is sent, so one buffer serves them all
 		for {
 			records, ok := <-pubchan
 			if !ok { // Destroy socket when pubchan is closed and drained
 				pubSocket.Close()
 				return
 			}
-			for _, record := range records {
-				message := converter(record)
-				if _, err := pubSocket.SendMessage(message); err != nil {
-					ProblemLogger.Println("zmq send error publishing a triggered record:", err)
+			for _, batch := range toBatches(records) {
+				stream, err := ipcStream(&buf, batch)
+				batch.Release()
+				if err != nil {
+					ProblemLogger.Println("could not make the Arrow message of triggered records:", err)
+					continue
+				}
+				if _, err := pubSocket.SendBytes(stream, 0); err != nil {
+					ProblemLogger.Println("zmq send error publishing triggered records:", err)
 				}
 			}
 		}

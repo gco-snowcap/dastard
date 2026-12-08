@@ -12,7 +12,7 @@ DASTARD command-line, but for now it's a constant.  The TCP ports are:
 
 * **5500** (base+0): **Control**. JSON-RPC port for controlling DASTARD.  (JSON-RPC = "Remote Procedure Calls" specificed by JSON data format). Message format is defined by [json-rpc version 1.0](http://www.jsonrpc.org/specification_v1).
 * **5501** (base+1): **Status**. ZMQ PUB port where DASTARD reports its status to all control GUIs.
-* **5502** (base+2): **Pulses**. ZMQ PUB port where DASTARD puts all pulse records. Subscribe by 4-byte channel number. These are for Microscope to use, so it can plot data.
+* **5502** (base+2): **Pulses**. ZMQ PUB port where DASTARD puts all pulse records, every channel together. These are for Microscope to use, so it can plot data.
 * **5503** (base+3): **Secondary records**. ZMQ PUB port, same as BASE+2, except that here we put only the secondary triggered records (i.e from a group trigger).
 * **5504** (base+4): **Pulse summaries**. ZMQ PUB port. Just has summary info and model fit coefficients.
 
@@ -44,11 +44,11 @@ Format is a text message-key (as a ZMQ frame) then a status block in JSON format
 
 ### Primary and secondary pulse records (BASE+2 and BASE+3)
 
-Each message on these ports consists of a single pulse record. The first 2 bytes are an int16 channel number, so that programs can subscribe to specific channels. The message format is found in file BINARY_FORMATS.md
+Each message on these ports holds the pulse records of every channel from one data block, as an Arrow record batch with a `channel_index` column; programs that want some channels select them by that column. The message format is found in file BINARY_FORMATS.md
 
 ### Pulse summaries (BASE+4)
 
-Each message on these ports contains _summaries_ of a single pulse record. The first 2 bytes are an int16 channel number, so that programs can subscribe to specific channels. The message format is found in file BINARY_FORMATS.md
+Each message on these ports contains _summaries_ of the pulse records of every channel from one data block, as an Arrow record batch with a `channel_index` column. The message format is found in file BINARY_FORMATS.md
 
 # DASTARD UDP PORTS
 

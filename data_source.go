@@ -473,6 +473,13 @@ func (ds *AnySource) ProcessSegments(block *dataBlock) error {
 		wg.Wait()
 	}
 
+	// Publish this block's records of every channel to the ZMQ ports together.
+	publishers := make([]*DataPublisher, len(ds.processors))
+	for idx, dsp := range ds.processors {
+		publishers[idx] = &dsp.DataPublisher
+	}
+	publishBlock(publishers)
+
 	// Clean up: mark the data segments as processed, trim the streams of data we no longer need,
 	// and once every 20 reads, flush the output files (but do the files out of phase, so it's not
 	// done for all files at once).

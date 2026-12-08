@@ -1,71 +1,40 @@
-# Binary Serialization Formats for DASTARD Data Structures
+# ZMQ Messages of Triggered Records
 
-## Binary format for triggered data records
+Dastard publishes triggered records on ZMQ PUB ports as Arrow record batches: full records on the records
+port (base port + 2, 5502 by default) and summaries on the summaries port (base port + 4, 5504). Every message
+is one frame: a complete [Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format)
+(schema, one record batch, end-of-stream marker) holding the records of every channel from one data block, one row
+per record. Any Arrow library reads it, e.g. `pyarrow.ipc.open_stream(frame).read_all()`, and a subscriber needs
+no earlier message to read it. Messages carry no topic: a subscriber subscribes to everything (`b""`) and selects
+channels by the `channel_index` column, e.g. with `pyarrow.compute.is_in`.
 
-12/21/2017 (updated 9/2/2020)
+A records batch holds one sample type, so a data block whose channels differ (Lancero's error channels are
+signed, its feedback channels unsigned) is published as two messages, unsigned samples first.
 
-Triggered records are published on a ZMQ PUB socket. Primary triggers appear on
-port *BASE*+2, and secondary (cross-talk) triggers appear on port *BASE*+3.
+## Records port
 
-### Message Version 0
+| column | Arrow type | meaning |
+|---|---|---|
+| `channel_index` | uint16 | the channel |
+| `trig_time` | timestamp[ns, UTC] | when the record was triggered |
+| `trig_frame` | int64 | the frame number of the trigger |
+| `presamples` | uint32 | samples before the trigger |
+| `sample_period` | float32 | seconds between samples |
+| `volts_per_arb` | float32 | physical units ("volts") per raw unit |
+| `pulse` | list\<uint16\>, or list\<int16\> for signed data | the raw samples |
 
-Dated 4/19/2018. Triggered data records go into a 2-frame ZMQ message. The first frame contains
-the header, which is 36 bytes long. The second frame is the raw record data, which
-is of variable length and packed in little-endian byte order.
-The header also contains little-endian values:
+## Summaries port
 
-* Byte 0 (2 bytes): channel number
-* Byte 2 (1 byte):  header version number (0 in this version)
-* Byte 3 (1 byte):  data type code (see below)
-* Byte 4 (4 bytes): samples before trigger
-* Byte 8 (4 bytes): samples in record
-* Byte 12 (4 bytes): sample period in seconds (float)
-* Byte 16 (4 bytes): volts per arb (float)
-* Byte 20 (8 bytes): trigger time (nanoseconds since 1 Jan 1970)
-* Byte 28 (8 bytes): trigger frame index
-
-Because the channel number makes up the first 2 bytes, ZMQ subscriber sockets can
-subscribe selectively to only certain channels.
-
-Data type code: so far, only uint16 and int16 are allowed.
-
-* 0 = int8
-* 1 = uint8
-* 2 = int16
-* 3 = uint16
-* 4 = int32
-* 5 = uint32
-* 6 = int64
-* 7 = uint64
-
-
-## Binary format for triggered data summaries
-
-
-Summaries of triggered records are published on a ZMQ PUB socket on port *BASE*+4. The summaries
-assume that the data have been projected onto a low-dimensional linear subspace (a basis).
-
-### Message Version 0
-
-Dated 9/2/2020. Triggered data records go into a 2-frame ZMQ message. The first frame contains
-the header, which is 36 bytes long. The second frame is the raw record data, which
-is of variable length and packed in little-endian byte order.
-The header also contains little-endian values:
-
-* Byte 0 (2 bytes): channel number
-* Byte 2 (2 byte):  header version number (0 in this version)
-* Byte 4 (4 bytes): samples before trigger
-* Byte 8 (4 bytes): samples in record
-* Byte 12 (4 bytes): pretrigger mean value
-* Byte 16 (4 bytes): peak value (pretrigger mean subtracted first)
-* Byte 20 (4 bytes): pulse RMS (pretrigger mean subtracted first)
-* Byte 24 (4 bytes): pulse average (pretrigger mean subtracted first)
-* Byte 28 (4 bytes): residual standard deviation (basis vectors projected out first)
-* Byte 32 (8 bytes): trigger time (nanoseconds since 1 Jan 1970)
-* Byte 40 (8 bytes): trigger frame index
-
-Because the channel number makes up the first 2 bytes, ZMQ subscriber sockets can
-subscribe selectively to only certain channels.
-
-The second frame consists of the projection coefficients, from the linear projection into the basis.
-The coefficients are float64, and the size of the second frame should be 8 times the number of coefficients.
+| column | Arrow type | meaning |
+|---|---|---|
+| `channel_index` | uint16 | the channel |
+| `trig_time` | timestamp[ns, UTC] | when the record was triggered |
+| `trig_frame` | int64 | the frame number of the trigger |
+| `presamples` | uint32 | samples before the trigger |
+| `samples` | uint32 | samples in the record |
+| `pretrig_mean` | float32 | mean of the pretrigger samples |
+| `peak_value` | float32 | peak of the pulse above the pretrigger mean |
+| `pulse_rms` | float32 | rms of the pulse |
+| `pulse_average` | float32 | mean of the pulse |
+| `residual_std_dev` | float32 | standard deviation of the projection residual |
+| `model_coefs` | list\<float64\> | the projection coefficients |

@@ -169,7 +169,7 @@ We envision future control clients other than Dastard-commander. They should ena
 
 Futher reading:
 * [DASTARD.md](doc/DASTARD.md): info about Dastard internals (very technical!)
-* [BINARY_FORMATS.md](doc/BINARY_FORMATS.md): info about the binary data packets sent by Dastard (very technical!)
+* [BINARY_FORMATS.md](doc/BINARY_FORMATS.md): the Arrow record batches of triggered records and summaries that Dastard publishes on ZMQ
 
 ### Configuration
 DASTARD caches its configuration via the [Koanf](https://github.com/knadh/koanf) "library for reading configuration from different sources in different formats in Go applications". You can find your user file at `$HOME/.dastard/config.yaml`. It's human-readable, though you should normally never need to read or edit it. If you have configuration problems and cannot find another way out, it is okay to delete this file (or hide it temporarily in, for example, `/tmp/`). If you want some kind of global defaults that you want to persist even if that file is deleted, it is possible to create a global `/etc/dastard/config.yaml` file with a subset of the values you want to set by default.

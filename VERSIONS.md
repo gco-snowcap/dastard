@@ -2,6 +2,9 @@
 
 **0.3.11** October 2026-
 * Add program `r2d2` to convert monitor packets from RFSoC/Abaco -> µMUX-style "DASTARD" packets (issue 407).
+* Publish triggered records and summaries on ZMQ as Arrow record batches, one message per data block holding
+  every channel's records, instead of one custom binary message per record (see `doc/BINARY_FORMATS.md`).
+  Subscribers need a matching update.
 
 **0.3.10** August 18, 2026
 * Minimum go version 1.25 (released August 2025).
