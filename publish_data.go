@@ -2,6 +2,7 @@ package dastard
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/usnistgov/dastard/internal/off"
 	"gonum.org/v1/gonum/mat"
 
-	"github.com/pebbe/zmq4"
+	"github.com/go-zeromq/zmq4"
 )
 
 // DataPublisher contains many optional methods for publishing data; any methods that are non-nil
@@ -388,6 +389,22 @@ func configurePubSummariesSocket() error {
 	return err
 }
 
+// newPubSocket opens a ZMQ PUB socket listening on all interfaces at `port`. The ZMQ implementation is pure Go
+// (github.com/go-zeromq/zmq4), so neither libzmq nor libsodium is needed. A send never blocks: once `hwm`
+// messages are queued, further ones are dropped, as a libzmq PUB socket drops them. Failed connections (such
+// as a port scanner hanging up during the ZMQ greeting) are reported to the ProblemLogger.
+func newPubSocket(port int, hwm int) (zmq4.Socket, error) {
+	pubSocket := zmq4.NewPub(context.Background(), zmq4.WithLogger(ProblemLogger))
+	if err := pubSocket.SetOption(zmq4.OptionHWM, hwm); err != nil {
+		return nil, err
+	}
+	if err := pubSocket.Listen(fmt.Sprintf("tcp://*:%d", port)); err != nil {
+		pubSocket.Close()
+		return nil, err
+	}
+	return pubSocket, nil
+}
+
 // startSocket sets up a ZMQ publisher socket and starts a goroutine to publish
 // messages based on any records that appear on a new channel. Returns the
 // channel for other routines to fill. Close that channel to destroy the socket.
@@ -399,13 +416,8 @@ func startSocket(port int, converter func(*DataRecord) [][]byte) (chan []*DataRe
 	pubchan := make(chan []*DataRecord, publishChannelDepth)
 
 	//  Socket to talk to clients
-	hostname := fmt.Sprintf("tcp://*:%d", port)
-	pubSocket, err := zmq4.NewSocket(zmq4.PUB)
+	pubSocket, err := newPubSocket(port, 100)
 	if err != nil {
-		return nil, err
-	}
-	pubSocket.SetSndhwm(100)
-	if err = pubSocket.Bind(hostname); err != nil {
 		return nil, err
 	}
 
@@ -418,7 +430,7 @@ func startSocket(port int, converter func(*DataRecord) [][]byte) (chan []*DataRe
 			}
 			for _, record := range records {
 				message := converter(record)
-				if _, err := pubSocket.SendMessage(message); err != nil {
+				if err := pubSocket.Send(zmq4.NewMsgFrom(message...)); err != nil {
 					ProblemLogger.Println("zmq send error publishing a triggered record:", err)
 				}
 			}

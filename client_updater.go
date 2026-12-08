@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-zeromq/zmq4"
 	"github.com/knadh/koanf/parsers/yaml"
-	"github.com/pebbe/zmq4"
 )
 
 // ClientUpdate carries the messages to be published on the status port.
@@ -49,7 +49,7 @@ var nologMessages = map[string]struct{}{
 // publish sends to all clients of the status update socket a 2-part message, with
 // the `update.tag` as the first part and `message` as the second. The latter should be
 // decodable as JSON.
-func publish(pubSocket *zmq4.Socket, update ClientUpdate, message []byte) {
+func publish(pubSocket zmq4.Socket, update ClientUpdate, message []byte) {
 	updateType := reflect.TypeOf(update.state).String()
 	tag := update.tag
 	if _, ok := nopublishMessages[tag]; ok {
@@ -64,7 +64,7 @@ func publish(pubSocket *zmq4.Socket, update ClientUpdate, message []byte) {
 	const maxSendAttempts = 5
 	var err error
 	for range maxSendAttempts {
-		if _, err = pubSocket.SendMessage(fullmessage); err == nil {
+		if err = pubSocket.Send(zmq4.NewMsgFrom(fullmessage...)); err == nil {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -84,18 +84,12 @@ func init() {
 // RunClientUpdater forwards any message from its input channel to the ZMQ publisher socket
 // to publish any information that clients need to know.
 func RunClientUpdater(statusport int, abort <-chan struct{}) {
-	hostname := fmt.Sprintf("tcp://*:%d", statusport)
-	pubSocket, err := zmq4.NewSocket(zmq4.PUB)
+	pubSocket, err := newPubSocket(statusport, 1000)
 	if err != nil {
-		panicmsg := fmt.Errorf("could not create client updater port %d\n\terr=%v", statusport, err)
+		panicmsg := fmt.Errorf("could not open client updater port %d\n\terr=%v", statusport, err)
 		panic(panicmsg)
 	}
 	defer pubSocket.Close()
-	// pubSocket.SetSndhwm(100)
-	if err = pubSocket.Bind(hostname); err != nil {
-		panicmsg := fmt.Errorf("could not bind client updater port %d\n\terr=%v", statusport, err)
-		panic(panicmsg)
-	}
 
 	// The ZMQ middleware will need some time for existing SUBscribers (and their
 	// subscription topics) to be hooked up to this new PUBlisher.

@@ -21,11 +21,6 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Install deps (can we eliminate libsodium?)
-      run: |
-        sudo apt-get --yes update
-        sudo apt-get --yes install libsodium-dev libzmq3-dev
-
     - name: Setup Go ${{ matrix.go-version }}
       uses: actions/setup-go@v7
       with:

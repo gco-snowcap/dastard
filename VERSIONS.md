@@ -2,6 +2,8 @@
 
 **0.3.11** October 2026-
 * Add program `r2d2` to convert monitor packets from RFSoC/Abaco -> µMUX-style "DASTARD" packets (issue 407).
+* Change ZMQ library from `pebbe/zmq4` to the pure-Go `go-zeromq/zmq4`, at a commit with per-subscriber send queues,
+  so Dastard no longer needs libzmq, libsodium or pkg-config.
 
 **0.3.10** August 18, 2026
 * Minimum go version 1.25 (released August 2025).

@@ -35,9 +35,9 @@ dastard
 One successful installation of the dependencies looked like this. Before pasting the following, be sure to run some
 simple command as sudo first; otherwise, the password entering step will screw up your multi-line paste.
 ```bash
-# Dastard dependencies
+# Dastard dependencies (gcc for the Lancero device driver's few lines of C)
 sudo apt-get -y update
-sudo apt-get install -y libsodium-dev libzmq3-dev git gcc pkg-config
+sudo apt-get install -y git gcc
 
 # Install go
 sudo add-apt-repository -y ppa:longsleep/golang-backports
@@ -70,21 +70,10 @@ dastard --version
 
 Be sure to add `~/go/bin` to your `PATH` environment variable, or replace `~/go` with the results of your specific result when you run `go env GOPATH`.
 
-The following seem to be out-of-date and apply only to Ubuntu 16.04 LTS, but just in case they are useful to you, here are the old instructions.
- ```bash
-sudo add-apt-repository -y 'deb http://download.opensuse.org/repositories/network:/messaging:/zeromq:/git-stable/xUbuntu_16.04/ ./'
-cd ~/Downloads
-wget http://download.opensuse.org/repositories/network:/messaging:/zeromq:/git-stable/xUbuntu_16.04/Release.key
-sudo apt-key add - < Release.key
-sudo apt-get -y update
-sudo apt-get install -y libsodium-dev libczmq-dev git
-```
-
 ### Gentoo Linux
 
 The following seemed to work on a NASA balloon flight computer in March 2023:
 ```bash
-USE="static-libs -systemd" emerge --ask net-libs/zeromq dev-libs/libsodium
 emerge --ask dev-vcs/git dev-lang/go
 mkdir -p $(go env GOPATH)/bin/
 ```
@@ -97,13 +86,13 @@ After this, follow the Ubuntu instructions starting with "# Install Dastard as a
 As appropriate, use either for Homebrew:
 
 ```bash
-brew install go zmq libsodium pkg-config
+brew install go
 ```
 
 or for MacPorts (updated 2 May 2025):
 
 ```bash
-sudo port install go go-tools go-devel zmq libsodium-dev pkgconfig
+sudo port install go go-tools go-devel
 ```
 
 ### Also install these companion programs

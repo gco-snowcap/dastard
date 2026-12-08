@@ -47,7 +47,7 @@ install: build
 # EXPERIMENTAL: build a statically linked dastard binary with "make static".
 # make static will _always_ rebuild the binary, and always with static linking
 # The magic below won't make static binaries on Mac OS X (Darwin) at this time, so error on Macs.
-STATICLDFLAGS=-ldflags "-linkmode external -extld g++ -extldflags '-static -lsodium' $(GLOBALVARIABLES)"
+STATICLDFLAGS=-ldflags "-linkmode external -extldflags '-static' $(GLOBALVARIABLES)"
 OS_NAME := $(shell uname -s | tr A-Z a-z)
 static: $(STATIC_NAME)
 
