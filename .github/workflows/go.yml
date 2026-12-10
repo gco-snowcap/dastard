@@ -21,11 +21,6 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Install deps (can we eliminate libsodium?)
-      run: |
-        sudo apt-get --yes update
-        sudo apt-get --yes install libsodium-dev libzmq3-dev
-
     - name: Setup Go ${{ matrix.go-version }}
       uses: actions/setup-go@v7
       with:
@@ -41,7 +36,7 @@ jobs:
       run: make build && ls -l
 
     - name: Test
-      run: go test -timeout 30s -v ./...
+      run: make test TESTFLAGS="-timeout 30s"
 
     - name: Publish GitHub Release Artifacts
       if: github.event_name == 'release' && github.event.action == 'created'

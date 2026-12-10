@@ -2,6 +2,8 @@
 
 **0.3.11** October 2026-
 * Add program `r2d2` to convert monitor packets from RFSoC/Abaco -> µMUX-style "DASTARD" packets (issue 407).
+* Build libzmq from source without libsodium (`make libzmq`, run by `make build`) and link it statically.
+* Raise the send high-water mark of the records and summaries ports from 100 to 10,000 messages.
 
 **0.3.10** August 18, 2026
 * Minimum go version 1.25 (released August 2025).

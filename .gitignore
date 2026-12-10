@@ -33,3 +33,6 @@ dastard
 !dastard/
 .idea
 .vscode
+
+# libzmq, downloaded and built by "make libzmq"
+/build/

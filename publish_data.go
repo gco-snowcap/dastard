@@ -404,7 +404,9 @@ func startSocket(port int, converter func(*DataRecord) [][]byte) (chan []*DataRe
 	if err != nil {
 		return nil, err
 	}
-	pubSocket.SetSndhwm(100)
+	// Each subscriber queues up to 10,000 messages (about 10 MB of 500-sample records) before ZMQ drops
+	// messages for it; at 100, bursts of 64 channels at 1,000 pulses/s overflowed and lost a fifth of the records.
+	pubSocket.SetSndhwm(10000)
 	if err = pubSocket.Bind(hostname); err != nil {
 		return nil, err
 	}
